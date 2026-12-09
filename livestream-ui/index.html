@@ -115,8 +115,8 @@
   <div class="main">
     <div id="videoArea">
       <video id="cam" autoplay playsinline muted style="display:none;"></video>
-      <div class="placeholder" id="placeholder">カメラ未起動</div>
-      <div id="status">カメラOFF（ボタンで起動）</div>
+      <div class="placeholder" id="placeholder">カメラの許可を待っています...</div>
+      <div id="status">起動時にカメラ許可を要求します</div>
     </div>
     <div class="chat" id="chat"></div>
   </div>
@@ -246,13 +246,21 @@ async function toggleCam() {
       audio: false
     });
     cam.srcObject = stream;
-    await cam.play().catch(() => {});
     cam.style.display = 'block';
     placeholder.style.display = 'none';
+    await cam.play();
     status.textContent = 'LIVE中（ローカルのみ・送信なし）';
     camOn = true;
   } catch (e) {
-    status.textContent = '起動失敗: ' + (e.name || 'エラー') + '（iOSのfile://では制限されやすいです）';
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+    cam.srcObject = null;
+    cam.style.display = 'none';
+    placeholder.style.display = 'flex';
+    status.textContent = 'カメラを起動できません: ' + (e.name || 'エラー') + '（下のボタンから再試行できます）';
+    camOn = false;
   }
 }
 
@@ -261,6 +269,11 @@ setInterval(randomMessage, 1600);
 setInterval(updateViewers, 3500);
 addMessage("システム", "配信開始。視聴者が集まり始めています…");
 setTimeout(() => addMessage("みお", "きたよ"), 800);
+
+// ページ起動時にカメラ許可を要求し、許可されたら自動で映像を表示する
+window.addEventListener("load", () => {
+  toggleCam();
+}, { once: true });
 </script>
 </body>
 </html>
