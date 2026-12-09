@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>生配信風UI</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #0a0a0a;
+    color: #fff;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .header {
+    background: #1a1a1a;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #333;
+  }
+  .live-badge {
+    background: #e11;
+    color: #fff;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+  }
+  .viewers {
+    font-size: 14px;
+    color: #aaa;
+  }
+  .main {
+    flex: 1;
+    position: relative;
+    background: #000;
+    display: flex;
+    flex-direction: column;
+  }
+  #videoArea {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+  video, .placeholder {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  video { transform: scaleX(-1); }
+  .placeholder {
+    background: #111 center/cover no-repeat;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #666;
+    font-size: 14px;
+  }
+  .chat {
+    height: 180px;
+    background: rgba(0,0,0,0.75);
+    overflow-y: auto;
+    padding: 8px;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .msg {
+    margin-bottom: 4px;
+  }
+  .msg .name { color: #f8a; font-weight: bold; margin-right: 6px; }
+  .msg .text { color: #eee; }
+  .controls {
+    background: #1a1a1a;
+    padding: 8px;
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  button {
+    background: #333;
+    color: #fff;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 16px;
+    font-size: 13px;
+  }
+  button:active { background: #555; }
+  #status {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    background: rgba(0,0,0,0.6);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    color: #ccc;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="live-badge">LIVE</div>
+    <div class="viewers">視聴者 <span id="viewerCount">18</span></div>
+    <div style="font-size:12px;color:#888;">ひとり用</div>
+  </div>
+
+  <div class="main">
+    <div id="videoArea">
+      <video id="cam" autoplay playsinline muted style="display:none;"></video>
+      <div class="placeholder" id="placeholder" style="background-image:url('watcher_a.jpg');">カメラ未起動</div>
+      <div id="status">カメラOFF（タップで起動）</div>
+    </div>
+    <div class="chat" id="chat"></div>
+  </div>
+
+  <div class="controls">
+    <button onclick="toggleCam()">カメラ切替</button>
+    <button onclick="playAudio('watcher1.mp3')">反応1</button>
+    <button onclick="playAudio('watcher2.mp3')">反応2</button>
+    <button onclick="addSpecial()">特別コメント</button>
+  </div>
+
+<script>
+const chat = document.getElementById('chat');
+const viewerCountEl = document.getElementById('viewerCount');
+const cam = document.getElementById('cam');
+const placeholder = document.getElementById('placeholder');
+const status = document.getElementById('status');
+
+let viewers = 18;
+let camOn = false;
+let stream = null;
+
+const names = ["さくら", "みお", "ゆい", "あかり", "りな", "なな", "えり", "まい", "ゲスト123", "匿名", "watcher", "hikari"];
+const messages = [
+  "いいね",
+  "見てるよ",
+  "すごい",
+  "もっと",
+  "顔いい",
+  "ゆっくりでいいよ",
+  "最高",
+  "続けて",
+  "いい感じ",
+  "えろい",
+  "もっとはやく",
+  "かわいい",
+  "興奮してきた",
+  "見せて",
+  "いいよ"
+];
+
+function addMessage(name, text) {
+  const div = document.createElement('div');
+  div.className = 'msg';
+  div.innerHTML = `<span class="name">${name}</span><span class="text">${text}</span>`;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+  // keep only last 40
+  while (chat.children.length > 40) chat.removeChild(chat.firstChild);
+}
+
+function randomMessage() {
+  const name = names[Math.floor(Math.random() * names.length)];
+  const text = messages[Math.floor(Math.random() * messages.length)];
+  addMessage(name, text);
+}
+
+function addSpecial() {
+  addMessage("特別", "もっと見せて……すごくいい");
+}
+
+function updateViewers() {
+  if (Math.random() < 0.4) {
+    viewers += Math.floor(Math.random() * 3);
+    if (viewers > 120) viewers = 90 + Math.floor(Math.random()*20);
+    viewerCountEl.textContent = viewers;
+  }
+}
+
+async function toggleCam() {
+  if (camOn) {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    cam.style.display = 'none';
+    placeholder.style.display = 'flex';
+    status.textContent = 'カメラOFF';
+    camOn = false;
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    cam.srcObject = stream;
+    cam.style.display = 'block';
+    placeholder.style.display = 'none';
+    status.textContent = 'LIVE中（ローカルのみ）';
+    camOn = true;
+  } catch (e) {
+    status.textContent = 'カメラ許可が必要です';
+  }
+}
+
+function playAudio(src) {
+  const a = new Audio(src);
+  a.play().catch(() => {});
+}
+
+// init
+setInterval(randomMessage, 2500);
+setInterval(updateViewers, 4000);
+addMessage("システム", "配信開始。視聴者が集まり始めています…");
+setTimeout(() => addMessage("みお", "きた"), 1000);
+</script>
+</body>
+</html>
