@@ -34,6 +34,7 @@ input[type=range]{width:100%;height:36px;accent-color:var(--acc)}
 .pre button{min-height:40px;font-size:14px}
 .sub{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .sub button,.sub label.btn{flex:1 1 140px;min-height:44px;font-size:14px}
+button.torch-on{background:#7a4b0b;border-color:#d99a28;color:#fff}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);margin-top:8px}
 .chk input{width:20px;height:20px;accent-color:var(--acc)}
 input[type=file]{display:none}
@@ -70,6 +71,7 @@ input[type=file]{display:none}
 </div>
 <div class="sub">
 <button id="bFlip" disabled>カメラ切替</button>
+<button id="bTorch" disabled aria-pressed="false">ライト：OFF</button>
 <button id="bExp" disabled>見本を保存（JSON）</button>
 <label class="btn">見本を読み込む<input type="file" id="imp" accept="application/json,.json"></label>
 </div>
@@ -83,7 +85,7 @@ const v=$('v'),c=$('c'),ctx=c.getContext('2d');
 const CON=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 const KEY=[0,4,8,12,16,20];
 const KEYNAME='handTraceRec_v1';
-let hl=null,stream=null,facing='user',mode='idle',lastVT=-1;
+let hl=null,stream=null,facing='user',mode='idle',lastVT=-1,torchOn=false;
 let rec=null,frames=[],recStart=0,gt=0,lastNow=0,speed=1,tol=.07,cdEnd=0,nextMode='';
 let hit=0,total=0;
 try{const s=localStorage.getItem(KEYNAME);if(s)rec=JSON.parse(s)}catch(e){}
@@ -96,11 +98,13 @@ async function init(){
 async function startCam(){
   if(!navigator.mediaDevices?.getUserMedia){$('msg').textContent='カメラが使えません。https のページとして開いてください。';return}
   if(stream)stream.getTracks().forEach(t=>t.stop());
+  torchOn=false;updateTorchButton();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480}},audio:false})}
   catch(e){$('msg').textContent='カメラを起動できませんでした: '+e.message;return}
   v.srcObject=stream;await v.play();
   v.classList.toggle('mir',facing==='user');c.classList.toggle('mir',facing==='user');
   $('msg').style.display='none';$('bRec').disabled=false;$('bFlip').disabled=false;
+  updateTorchButton();
   setMode('idle');requestAnimationFrame(loop);
 }
 function setMode(m){
@@ -121,6 +125,33 @@ $('bStop').onclick=()=>{
   setMode('idle');$('bar').style.width='0';
 };
 $('bFlip').onclick=()=>{facing=facing==='user'?'environment':'user';startCam()};
+function updateTorchButton(){
+  const b=$('bTorch');
+  b.disabled=facing!=='environment'||!stream;
+  b.textContent='ライト：'+(torchOn?'ON':'OFF');
+  b.setAttribute('aria-pressed',String(torchOn));
+  b.classList.toggle('torch-on',torchOn);
+}
+$('bTorch').onclick=async()=>{
+  const track=stream?.getVideoTracks?.()[0];
+  if(!track||facing!=='environment')return;
+  const caps=track.getCapabilities?.();
+  const supported=navigator.mediaDevices?.getSupportedConstraints?.();
+  if(caps?.torch===false&&supported?.torch!==true){
+    $('info').textContent='このカメラ／ブラウザではライトを操作できません。';
+    return;
+  }
+  const next=!torchOn;
+  try{
+    await track.applyConstraints({advanced:[{torch:next}]});
+    torchOn=next;
+    updateTorchButton();
+    $('info').textContent=next?'背面カメラのライトを点灯しました。':'ライトを消灯しました。';
+  }catch(e){
+    torchOn=false;updateTorchButton();
+    $('info').textContent='ライトを操作できませんでした。この端末・ブラウザが非対応の可能性があります。';
+  }
+};
 function finishRec(){
   let a=frames.findIndex(f=>f.p),b=frames.length-1;while(b>=0&&!frames[b].p)b--;
   if(a<0||b-a<10){$('info').textContent='手がほとんど映っていませんでした。もう一度録ってください。';return}
