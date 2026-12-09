@@ -211,20 +211,21 @@ function updatePhase(now){
 function measureSpeed(wrist){
   if(!prevWrist||!wrist){prevWrist=wrist;return 0}
   const dx=wrist[0]-prevWrist[0],dy=wrist[1]-prevWrist[1];
-  const sp=Math.hypot(dx,dy)*1000; // だいたいのスケール
+  const sp=Math.hypot(dx,dy)*60; // だいたいのスケール（1フレームあたり）
   prevWrist=wrist;
   speeds.push(sp);
-  if(speeds.length>12)speeds.shift();
+  if(speeds.length>15)speeds.shift();
   return speeds.reduce((a,b)=>a+b,0)/speeds.length;
 }
 
 function evaluate(target,speed){
-  // speed: 平均移動量（大まか）
-  const thr={slow:0.8,mid:1.8,fast:3.2,stop:0.4};
-  const t=thr[target]||1;
+  // speed: 平均移動量（調整後）
+  const thr={slow:2.5,mid:6,fast:12,stop:1.2};
+  const t=thr[target]||3;
   if(target==='stop')return speed<t? 'good':'bad';
-  if(speed<t*0.5)return 'slow';
-  if(speed>t*1.6)return 'fast';
+  // いい感じの範囲を広めに
+  if(speed<t*0.4)return 'slow';
+  if(speed>t*2.2)return 'fast';
   return 'good';
 }
 
@@ -258,7 +259,7 @@ function loop(){
       else if(ev==='fast'){col='#ef4444';status='少し抑えて'}
       else if(ev==='bad'){col='#ef4444';status='まだ動いてる'}
       const rate=Math.round(compliance/totalChecks*100);
-      $('score').textContent=`一致 ${rate}%`;
+      $('score').textContent=`一致 ${rate}%  (${speed.toFixed(1)})`;
     }
   }else if(currentLive){
     status=speed>1?'動いてる':'ほぼ静止';
