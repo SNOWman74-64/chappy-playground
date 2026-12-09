@@ -37,10 +37,7 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.6; }
   }
-  .viewers {
-    font-size: 14px;
-    color: #aaa;
-  }
+  .viewers { font-size: 14px; color: #aaa; }
   .main {
     flex: 1;
     position: relative;
@@ -60,7 +57,7 @@
   }
   video { transform: scaleX(-1); }
   .placeholder {
-    background: #111 center/cover no-repeat;
+    background: #1a1a1a;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -68,16 +65,14 @@
     font-size: 14px;
   }
   .chat {
-    height: 180px;
+    height: 200px;
     background: rgba(0,0,0,0.75);
     overflow-y: auto;
     padding: 8px;
     font-size: 13px;
     line-height: 1.4;
   }
-  .msg {
-    margin-bottom: 4px;
-  }
+  .msg { margin-bottom: 4px; }
   .msg .name { color: #f8a; font-weight: bold; margin-right: 6px; }
   .msg .text { color: #eee; }
   .controls {
@@ -106,6 +101,7 @@
     border-radius: 4px;
     font-size: 12px;
     color: #ccc;
+    max-width: 70%;
   }
 </style>
 </head>
@@ -119,16 +115,16 @@
   <div class="main">
     <div id="videoArea">
       <video id="cam" autoplay playsinline muted style="display:none;"></video>
-      <div class="placeholder" id="placeholder" style="background-image:url('watcher_a.jpg');">カメラ未起動</div>
-      <div id="status">カメラOFF（タップで起動）</div>
+      <div class="placeholder" id="placeholder">カメラ未起動</div>
+      <div id="status">カメラOFF（ボタンで起動）</div>
     </div>
     <div class="chat" id="chat"></div>
   </div>
 
   <div class="controls">
     <button onclick="toggleCam()">カメラ切替</button>
-    <button onclick="playAudio('watcher1.mp3')">反応1</button>
-    <button onclick="playAudio('watcher2.mp3')">反応2</button>
+    <button onclick="speak('見てるよ…すごくいいね')">声1</button>
+    <button onclick="speak('もっと見せて')">声2</button>
     <button onclick="addSpecial()">特別コメント</button>
   </div>
 
@@ -143,23 +139,51 @@ let viewers = 18;
 let camOn = false;
 let stream = null;
 
-const names = ["さくら", "みお", "ゆい", "あかり", "りな", "なな", "えり", "まい", "ゲスト123", "匿名", "watcher", "hikari"];
+const names = ["さくら", "みお", "ゆい", "あかり", "りな", "なな", "えり", "まい", "ひなた", "あおい", "ゲスト", "匿名", "watcher", "luna", "mio", "yui"];
 const messages = [
   "いいね",
-  "見てるよ",
+  "見てるよ…すごくいい",
   "すごい",
-  "もっと",
-  "顔いい",
+  "もっと見せて",
+  "顔いいね",
   "ゆっくりでいいよ",
-  "最高",
+  "最高…",
   "続けて",
-  "いい感じ",
+  "いい感じだよ",
   "えろい",
   "もっとはやく",
   "かわいい",
   "興奮してきた",
   "見せて",
-  "いいよ"
+  "いいよ",
+  "もっと触って",
+  "顔、カメラに向けて",
+  "すごくいいね",
+  "止まらないで",
+  "いい音",
+  "もっと近く",
+  "興奮しちゃう",
+  "いいよ、その調子",
+  "見てるから",
+  "もっとゆっくり",
+  "最高にいい",
+  "顔がいい",
+  "続けて…",
+  "いいね、いいね",
+  "もっと",
+  "すごく興奮する",
+  "見せてよ",
+  "その顔いい",
+  "ゆっくりでいい",
+  "いい感じ",
+  "もっと強く",
+  "見てるよ",
+  "かわいい顔",
+  "続けて見せて",
+  "いいねいいね",
+  "もっと続けて",
+  "興奮する",
+  "その調子"
 ];
 
 function addMessage(name, text) {
@@ -168,8 +192,7 @@ function addMessage(name, text) {
   div.innerHTML = `<span class="name">${name}</span><span class="text">${text}</span>`;
   chat.appendChild(div);
   chat.scrollTop = chat.scrollHeight;
-  // keep only last 40
-  while (chat.children.length > 40) chat.removeChild(chat.firstChild);
+  while (chat.children.length > 50) chat.removeChild(chat.firstChild);
 }
 
 function randomMessage() {
@@ -183,44 +206,61 @@ function addSpecial() {
 }
 
 function updateViewers() {
-  if (Math.random() < 0.4) {
+  if (Math.random() < 0.45) {
     viewers += Math.floor(Math.random() * 3);
-    if (viewers > 120) viewers = 90 + Math.floor(Math.random()*20);
+    if (viewers > 150) viewers = 80 + Math.floor(Math.random() * 40);
     viewerCountEl.textContent = viewers;
   }
 }
 
+function speak(text) {
+  if (!window.speechSynthesis) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'ja-JP';
+  u.rate = 0.95;
+  speechSynthesis.speak(u);
+}
+
 async function toggleCam() {
   if (camOn) {
-    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
     cam.style.display = 'none';
     placeholder.style.display = 'flex';
     status.textContent = 'カメラOFF';
     camOn = false;
     return;
   }
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    status.textContent = 'この環境ではカメラが使えません（ローカルファイル制限の可能性大）';
+    return;
+  }
+
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    status.textContent = 'カメラ起動中…';
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user' },
+      audio: false
+    });
     cam.srcObject = stream;
+    await cam.play().catch(() => {});
     cam.style.display = 'block';
     placeholder.style.display = 'none';
-    status.textContent = 'LIVE中（ローカルのみ）';
+    status.textContent = 'LIVE中（ローカルのみ・送信なし）';
     camOn = true;
   } catch (e) {
-    status.textContent = 'カメラ許可が必要です';
+    status.textContent = '起動失敗: ' + (e.name || 'エラー') + '（iOSのfile://では制限されやすいです）';
   }
 }
 
-function playAudio(src) {
-  const a = new Audio(src);
-  a.play().catch(() => {});
-}
-
 // init
-setInterval(randomMessage, 2500);
-setInterval(updateViewers, 4000);
+setInterval(randomMessage, 1600);
+setInterval(updateViewers, 3500);
 addMessage("システム", "配信開始。視聴者が集まり始めています…");
-setTimeout(() => addMessage("みお", "きた"), 1000);
+setTimeout(() => addMessage("みお", "きたよ"), 800);
 </script>
 </body>
 </html>
