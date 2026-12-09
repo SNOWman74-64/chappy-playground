@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111214">
+<title>手の動きトレース</title>
+<style>
+:root{--bg:#111214;--card:#1b1d21;--line:#2c2f35;--ink:#eeece8;--mut:#9a9da4;--acc:#ff5a2a;--ok:#22c55e;--mid:#f5b301;--ng:#ef4444}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:760px;margin:0 auto;padding:10px 12px 40px}
+h1{font-size:18px;margin:4px 0 8px}
+.stage{position:relative;background:#000;border-radius:14px;overflow:hidden;aspect-ratio:3/4}
+.stage video,.stage canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.mir{transform:scaleX(-1)}
+.hud{position:absolute;left:10px;right:10px;top:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill{background:rgba(0,0,0,.6);border-radius:999px;padding:4px 12px;font-size:14px;white-space:nowrap}
+.big{position:absolute;inset:0;display:grid;place-items:center;font-size:96px;font-weight:800;color:#fff;text-shadow:0 4px 20px #000;pointer-events:none}
+.msg{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:#fff;font-size:15px}
+.prog{height:6px;background:var(--line);border-radius:3px;margin:10px 0 4px;overflow:hidden}
+.prog i{display:block;height:100%;width:0;background:var(--acc)}
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+button,label.btn{font:inherit;font-size:15px;min-height:48px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;text-align:center}
+button.rec{background:#3a1512;border-color:#7a2a20}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+button:disabled{opacity:.4}
+button.on{outline:2px solid var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:12px}
+.lab{display:flex;justify-content:space-between;font-size:14px;color:var(--mut)}
+.lab b{color:var(--ink);font-size:18px}
+input[type=range]{width:100%;height:36px;accent-color:var(--acc)}
+.pre{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.pre button{min-height:40px;font-size:14px}
+.sub{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.sub button,.sub label.btn{flex:1 1 140px;min-height:44px;font-size:14px}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mut);margin-top:8px}
+.chk input{width:20px;height:20px;accent-color:var(--acc)}
+input[type=file]{display:none}
+.note{font-size:13px;color:var(--mut);margin-top:12px}
+.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:6px}
+.lg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;background:var(--c)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>手の動きトレース</h1>
+<div class="stage" id="stage">
+<video id="v" class="mir" playsinline muted></video>
+<canvas id="c" class="mir"></canvas>
+<div class="hud"><span class="pill" id="mode">準備中</span><span class="pill" id="score">一致率 --</span></div>
+<div class="big" id="cd"></div>
+<div class="msg" id="msg">手の認識モデルを読み込み中…</div>
+</div>
+<div class="prog"><i id="bar"></i></div>
+<div class="lg"><span style="--c:#fff">見本（白）</span><span style="--c:var(--ok)">一致</span><span style="--c:var(--mid)">少しズレ</span><span style="--c:var(--ng)">ズレ大</span></div>
+<div class="btns">
+<button class="rec" id="bRec" disabled>● 見本を録画</button>
+<button class="pri" id="bPlay" disabled>▶ 練習スタート</button>
+<button id="bStop" disabled>■ 停止</button>
+</div>
+<div class="card">
+<div class="lab"><span>見本の再生スピード</span><b id="spV">1.00倍</b></div>
+<input type="range" id="sp" min="0.25" max="2" step="0.05" value="1">
+<div class="pre"><button data-s="0.5">0.5</button><button data-s="0.75">0.75</button><button data-s="1">1.0</button><button data-s="1.25">1.25</button><button data-s="1.5">1.5</button></div>
+<div class="lab" style="margin-top:12px"><span>判定のゆるさ</span><b id="tolV">ふつう</b></div>
+<input type="range" id="tol" min="0.03" max="0.15" step="0.01" value="0.07">
+<label class="chk"><input type="checkbox" id="loop" checked>繰り返し再生する</label>
+</div>
+<div class="sub">
+<button id="bFlip" disabled>カメラ切替</button>
+<button id="bExp" disabled>見本を保存（JSON）</button>
+<label class="btn">見本を読み込む<input type="file" id="imp" accept="application/json,.json"></label>
+</div>
+<p class="note" id="info">見本はこの端末のブラウザに自動保存されます。</p>
+</main>
+<script type="module">
+import {FilesetResolver,HandLandmarker} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+{
+const $=id=>document.getElementById(id);
+const v=$('v'),c=$('c'),ctx=c.getContext('2d');
+const CON=[[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],[9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
+const KEY=[0,4,8,12,16,20];
+const KEYNAME='handTraceRec_v1';
+let hl=null,stream=null,facing='user',mode='idle',lastVT=-1;
+let rec=null,frames=[],recStart=0,gt=0,lastNow=0,speed=1,tol=.07,cdEnd=0,nextMode='';
+let hit=0,total=0;
+try{const s=localStorage.getItem(KEYNAME);if(s)rec=JSON.parse(s)}catch(e){}
+async function init(){
+  const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  const opt=d=>({baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",delegate:d},runningMode:"VIDEO",numHands:1,minHandDetectionConfidence:.5,minTrackingConfidence:.5});
+  try{hl=await HandLandmarker.createFromOptions(fs,opt("GPU"))}catch(e){hl=await HandLandmarker.createFromOptions(fs,opt("CPU"))}
+  await startCam();
+}
+async function startCam(){
+  if(!navigator.mediaDevices?.getUserMedia){$('msg').textContent='カメラが使えません。https のページとして開いてください。';return}
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480}},audio:false})}
+  catch(e){$('msg').textContent='カメラを起動できませんでした: '+e.message;return}
+  v.srcObject=stream;await v.play();
+  v.classList.toggle('mir',facing==='user');c.classList.toggle('mir',facing==='user');
+  $('msg').style.display='none';$('bRec').disabled=false;$('bFlip').disabled=false;
+  setMode('idle');requestAnimationFrame(loop);
+}
+function setMode(m){
+  mode=m;
+  $('mode').textContent={idle:'待機中',count:'まもなく開始',rec:'● 見本を録画中',play:'▶ 練習中'}[m];
+  $('bStop').disabled=!(m==='rec'||m==='play'||m==='count');
+  $('bRec').disabled=m!=='idle';
+  $('bPlay').disabled=m!=='idle'||!rec;
+  $('bExp').disabled=!rec;
+  if(m==='idle')$('cd').textContent='';
+  $('info').textContent=rec?`見本：${(rec.dur/1000).toFixed(1)}秒（この端末に保存済み）`:'まず「見本を録画」で手の動きを録ってください。';
+}
+function countdown(next){nextMode=next;cdEnd=performance.now()+3000;setMode('count')}
+$('bRec').onclick=()=>countdown('rec');
+$('bPlay').onclick=()=>countdown('play');
+$('bStop').onclick=()=>{
+  if(mode==='rec')finishRec();
+  setMode('idle');$('bar').style.width='0';
+};
+$('bFlip').onclick=()=>{facing=facing==='user'?'environment':'user';startCam()};
+function finishRec(){
+  let a=frames.findIndex(f=>f.p),b=frames.length-1;while(b>=0&&!frames[b].p)b--;
+  if(a<0||b-a<10){$('info').textContent='手がほとんど映っていませんでした。もう一度録ってください。';return}
+  const t0=frames[a].t,fr=frames.slice(a,b+1).map(f=>({t:Math.round(f.t-t0),p:f.p}));
+  rec={dur:fr[fr.length-1].t,frames:fr,facing};
+  try{localStorage.setItem(KEYNAME,JSON.stringify(rec))}catch(e){}
+}
+function sample(t){
+  const f=rec.frames;let lo=0,hi=f.length-1;
+  if(t<=0)return f[0].p;if(t>=f[hi].t)return f[hi].p;
+  while(hi-lo>1){const m=(lo+hi)>>1;if(f[m].t<=t)lo=m;else hi=m}
+  const A=f[lo],B=f[hi];if(!A.p||!B.p)return A.p||B.p;
+  const k=(t-A.t)/Math.max(1,B.t-A.t);
+  return A.p.map((p,i)=>[p[0]+(B.p[i][0]-p[0])*k,p[1]+(B.p[i][1]-p[1])*k]);
+}
+function dist(a,b){
+  const asp=c.width/c.height;let s=0;
+  for(const i of KEY)s+=Math.hypot((a[i][0]-b[i][0])*asp,a[i][1]-b[i][1]);
+  return s/KEY.length;
+}
+function loop(){
+  requestAnimationFrame(loop);
+  if(!hl||v.readyState<2||!v.videoWidth)return;
+  if(c.width!==v.videoWidth){c.width=v.videoWidth;c.height=v.videoHeight;$('stage').style.aspectRatio=`${c.width}/${c.height}`}
+  const now=performance.now(),dt=lastNow?now-lastNow:0;lastNow=now;
+  let live=null;
+  if(v.currentTime!==lastVT){
+    lastVT=v.currentTime;
+    const r=hl.detectForVideo(v,now);
+    live=r.landmarks?.[0]?.map(p=>[p.x,p.y])||null;
+    loop.live=live;
+  }else live=loop.live;
+  if(mode==='count'){
+    const left=Math.ceil((cdEnd-now)/1000);$('cd').textContent=left>0?left:'';
+    if(now>=cdEnd){
+      if(nextMode==='rec'){frames=[];recStart=now}
+      else{gt=0;hit=0;total=0;$('score').textContent='一致率 --'}
+      setMode(nextMode);
+    }
+  }
+  let guide=null,trail=null;
+  if(mode==='rec'){
+    frames.push({t:now-recStart,p:live});
+    $('bar').style.width=Math.min(100,(now-recStart)/300)+'%';
+    if(now-recStart>30000){finishRec();setMode('idle')}
+  }
+  if(mode==='play'&&rec){
+    gt+=dt*speed;
+    if(gt>rec.dur){
+      if($('loop').checked)gt%=rec.dur;
+      else{setMode('idle');$('bar').style.width='100%'}
+    }
+    guide=sample(gt);
+    trail=[];for(let k=0;k<=20;k++){const tt=gt+k*50*speed;if(tt>rec.dur)break;const s=sample(tt);if(s)trail.push(s[0])}
+    $('bar').style.width=(gt/rec.dur*100)+'%';
+  }
+  draw(live,guide,trail);
+}
+function hand(p,col,w){
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=w;ctx.lineCap='round';
+  ctx.beginPath();for(const[a,b]of CON){ctx.moveTo(p[a][0]*c.width,p[a][1]*c.height);ctx.lineTo(p[b][0]*c.width,p[b][1]*c.height)}ctx.stroke();
+  for(const i of KEY){ctx.beginPath();ctx.arc(p[i][0]*c.width,p[i][1]*c.height,w*1.3,0,7);ctx.fill()}
+}
+function draw(live,guide,trail){
+  ctx.clearRect(0,0,c.width,c.height);
+  const w=Math.max(3,c.width/110);
+  if(trail&&trail.length>1){
+    ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=w*.8;ctx.setLineDash([w*1.5,w*1.5]);
+    ctx.beginPath();trail.forEach((p,i)=>{const x=p[0]*c.width,y=p[1]*c.height;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke();ctx.setLineDash([]);
+  }
+  if(guide){ctx.globalAlpha=.6;hand(guide,'#ffffff',w*1.6);ctx.globalAlpha=1}
+  if(live){
+    let col=mode==='rec'?'#ff5a2a':'#2f9bff';
+    if(guide){
+      const d=dist(live,guide);total++;
+      if(d<tol){col='#22c55e';hit++}else if(d<tol*2)col='#f5b301';else col='#ef4444';
+      $('score').textContent=`一致率 ${Math.round(hit/total*100)}%`;
+    }
+    hand(live,col,w);
+  }else if(guide){total++;$('score').textContent=`一致率 ${Math.round(hit/total*100)}%`}
+}
+const sp=$('sp');
+function setSpeed(s){speed=s;sp.value=s;$('spV').textContent=s.toFixed(2)+'倍';document.querySelectorAll('.pre button').forEach(b=>b.classList.toggle('on',+b.dataset.s===s))}
+sp.oninput=()=>setSpeed(+sp.value);
+document.querySelectorAll('.pre button').forEach(b=>b.onclick=()=>setSpeed(+b.dataset.s));
+$('tol').oninput=e=>{tol=+e.target.value;$('tolV').textContent=tol<.05?'きびしめ':tol<.1?'ふつう':'ゆるめ'};
+setSpeed(1);
+$('bExp').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(rec)],{type:'application/json'}));
+  a.download='hand-trace-sample.json';a.click();
+};
+$('imp').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{const r=JSON.parse(await f.text());if(!r.frames||!r.dur)throw 0;rec=r;localStorage.setItem(KEYNAME,JSON.stringify(rec))}
+  catch(_){$('info').textContent='このファイルは読み込めませんでした。';return}
+  setMode('idle');
+};
+init().catch(e=>{$('msg').textContent='読み込みに失敗しました: '+e.message});
+}
+</script>
+</body>
+</html>
